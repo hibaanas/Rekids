@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import patternBg from '../../assets/images/auth-bg.jpg';
 import logoImg from '../../assets/images/logo.svg';
-import shamCashQrImg from '../../assets/images/sham-cash-qr.jpg';
+import shamCashQrImg from '../../assets/images/sham-cash-qr.png';
 
 const SHAM_CASH_ACCOUNT_ID = 'REKIDS-SY-2026-8841';
 const SHAM_CASH_ACCOUNT_NAME = 'منصة Rekids لملابس الأطفال';
@@ -32,15 +32,19 @@ export default function ShamCashCheckoutPage({
 
   const fileInputRef = useRef(null);
 
-  const totalAmount = checkoutData?.total ?? 0;
+  const safeData =
+    checkoutData && typeof checkoutData === 'object' ? checkoutData : {};
+  const totalAmount = Number(safeData.total) || 0;
   const orderTitle =
-    checkoutData?.title ||
-    (checkoutData?.type === 'plan'
+    safeData.title ||
+    (safeData.type === 'plan'
       ? 'اشتراك باقة شهرية'
       : 'طلب شراء وإيجار من المتجر');
 
   const handleCopyAccount = () => {
-    navigator.clipboard?.writeText(SHAM_CASH_ACCOUNT_ID);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(SHAM_CASH_ACCOUNT_ID).catch(() => {});
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
@@ -51,7 +55,7 @@ export default function ShamCashCheckoutPage({
     setErrorMsg('');
     setReceiptFile(file);
 
-    if (file.type.startsWith('image/')) {
+    if (file.type && file.type.startsWith('image/')) {
       const url = URL.createObjectURL(file);
       setReceiptPreview(url);
     } else {
@@ -69,30 +73,32 @@ export default function ShamCashCheckoutPage({
   };
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#fff4e6] text-brand-ink relative">
-      {/* خلفية الباترن الشفافة المتناسقة مع الموقع */}
+    <div
+      dir="rtl"
+      className="min-h-screen bg-[#fff4e6] text-brand-ink relative overflow-x-hidden bg-cover bg-center bg-fixed"
+      style={{
+        backgroundImage: `url(${patternBg})`,
+      }}
+    >
+      {/* طبقة تفتيح خفيفة مثل واجهة تسجيل الدخول لإبراز البطاقات */}
       <div
         aria-hidden="true"
-        className="pointer-events-none select-none absolute inset-0 z-0 opacity-10 overflow-hidden"
-        style={{
-          backgroundImage: `url(${patternBg})`,
-          backgroundRepeat: 'repeat-y',
-          backgroundSize: '100% auto',
-          backgroundPosition: 'top center',
-        }}
+        className="pointer-events-none fixed inset-0 z-0 bg-[#fff4e6]/70 backdrop-blur-[2px]"
       />
 
       <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
-        {/* الشريط العلوي */}
-       <div className="flex items-center justify-between bg-[#fff9f2]/95 backdrop-blur-xs rounded-2xl px-4 sm:px-6 py-3.5 shadow-2xs border border-brand-pink/15">
-          <div className="bg-[#fff4e6] px-3 py-1.5 rounded-xl border border-black/[0.04]">
-            <img src={logoImg} alt="Rekids" className="h-8 sm:h-9 w-auto object-contain" />
-          </div>
+        {/* الشريط العلوي منسجم مع خلفية تسجيل الدخول */}
+        <div className="flex items-center justify-between bg-[#fff9f2]/90 backdrop-blur-md rounded-2xl px-4 sm:px-6 py-3 shadow-sm border border-white/80">
+          <img
+            src={logoImg}
+            alt="Rekids"
+            className="h-10 sm:h-11 w-auto object-contain"
+          />
 
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold bg-white hover:bg-[#ffe4e8] text-brand-ink border border-black/[0.05] transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold bg-white hover:bg-[#ffe4e8] text-brand-ink shadow-2xs border border-black/[0.05] transition-colors"
           >
             <ArrowRight className="w-4 h-4" />
             <span>العودة للمتجر</span>
@@ -100,7 +106,7 @@ export default function ShamCashCheckoutPage({
         </div>
 
         {isSubmitted ? (
-          <div className="bg-white/95 backdrop-blur-xs rounded-[30px] p-8 sm:p-12 shadow-xl border border-black/[0.05] text-center space-y-5 max-w-xl mx-auto">
+          <div className="bg-white/95 backdrop-blur-md rounded-[30px] p-8 sm:p-12 shadow-xl border border-white text-center space-y-5 max-w-xl mx-auto">
             <div className="w-16 h-16 rounded-full bg-[#c9f3e2] text-[#0f5132] flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-9 h-9" />
             </div>
@@ -111,8 +117,8 @@ export default function ShamCashCheckoutPage({
               </h1>
               <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
                 شكراً لكِ! وصلنا إشعار التحويل عبر <strong>شام كاش</strong> بقيمة{' '}
-                <strong>{Number(totalAmount).toLocaleString()} ل.س</strong>. سيقوم
-                فريقنا بتأكيد العملية وتفعيل طلبك خلال دقائق.
+                <strong>{totalAmount.toLocaleString()} ل.س</strong>. سيقوم فريقنا
+                بتأكيد العملية وتفعيل طلبك خلال دقائق.
               </p>
             </div>
 
@@ -132,7 +138,7 @@ export default function ShamCashCheckoutPage({
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* العمود الأيمن: بيانات حساب شام كاش وصورة الباركود */}
-            <section className="lg:col-span-6 bg-white/95 backdrop-blur-xs rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-5 text-right">
+            <section className="lg:col-span-6 bg-white/95 backdrop-blur-md rounded-[28px] p-5 sm:p-7 shadow-[0_12px_34px_rgba(0,0,0,0.06)] border border-white space-y-5 text-right">
               <div className="flex items-center justify-between border-b border-neutral-100 pb-3.5">
                 <div>
                   <span className="inline-block px-3 py-0.5 rounded-full text-[11px] font-extrabold bg-[#c9f3e2] text-[#0f5132] mb-1">
@@ -153,9 +159,9 @@ export default function ShamCashCheckoutPage({
                   <span>الطلب:</span>
                   <span className="text-black">{orderTitle}</span>
                 </div>
-                {checkoutData?.details && (
+                {safeData.details && (
                   <p className="text-[11px] text-neutral-500">
-                    {checkoutData.details}
+                    {safeData.details}
                   </p>
                 )}
                 <div className="pt-2 border-t border-black/[0.05] flex items-center justify-between">
@@ -163,24 +169,24 @@ export default function ShamCashCheckoutPage({
                     المبلغ المطلوب تحويله:
                   </span>
                   <span className="text-xl font-extrabold text-brand-pink">
-                    {Number(totalAmount).toLocaleString()} ل.س
+                    {totalAmount.toLocaleString()} ل.س
                   </span>
                 </div>
               </div>
 
-              {/* بطاقة حساب شام كاش مع صورة الباركود */}
-              <div className="rounded-3xl bg-gradient-to-br from-[#fff9f2] to-[#ffe4e8]/45 border border-brand-pink/25 p-5 space-y-4 text-center">
-                <div className="w-44 h-44 mx-auto rounded-2xl bg-white p-2.5 shadow-xs border border-black/[0.05] flex items-center justify-center overflow-hidden">
-                  {!qrImgFailed ? (
+              {/* بطاقة حساب شام كاش مع تكبير وتركيز مربع الباركود فقط */}
+              <div className="rounded-3xl bg-gradient-to-br from-[#fff9f2] to-[#ffe4e8]/50 border border-brand-pink/25 p-5 space-y-4 text-center">
+                <div className="w-52 h-52 sm:w-56 sm:h-56 mx-auto rounded-2xl bg-white p-2 shadow-sm border border-black/[0.06] flex items-center justify-center overflow-hidden">
+                  {!qrImgFailed && shamCashQrImg ? (
                     <img
                       src={shamCashQrImg}
                       alt="باركود حساب شام كاش - Rekids"
                       onError={() => setQrImgFailed(true)}
-                      className="w-full h-full object-contain rounded-xl"
+                      className="w-full h-full object-cover object-center scale-[1.52] rounded-xl"
                     />
                   ) : (
                     <div className="flex flex-col items-center justify-center gap-1">
-                      <QrCode className="w-24 h-24 text-brand-ink stroke-[1.6]" />
+                      <QrCode className="w-28 h-28 text-brand-ink stroke-[1.6]" />
                       <span className="text-[10px] font-extrabold text-[#157347]">
                         Sham Cash QR
                       </span>
@@ -234,7 +240,7 @@ export default function ShamCashCheckoutPage({
             </section>
 
             {/* العمود الأيسر: رفع وصل الدفع وتأكيد الطلب */}
-            <section className="lg:col-span-6 bg-white/95 backdrop-blur-xs rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-5 text-right">
+            <section className="lg:col-span-6 bg-white/95 backdrop-blur-md rounded-[28px] p-5 sm:p-7 shadow-[0_12px_34px_rgba(0,0,0,0.06)] border border-white space-y-5 text-right">
               <div className="border-b border-neutral-100 pb-3.5">
                 <h2 className="text-lg sm:text-xl font-extrabold text-black">
                   تأكيد الدفع وإرفاق الوصل
