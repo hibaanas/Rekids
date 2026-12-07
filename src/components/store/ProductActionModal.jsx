@@ -327,7 +327,7 @@ export default function ProductActionModal({
               className="w-full py-3.5 px-5 rounded-full bg-brand-pink hover:bg-brand-pink-dark text-white font-extrabold text-sm sm:text-base shadow-md shadow-brand-pink/25 flex items-center justify-center gap-2 transition-all"
             >
               <Calendar className="w-4 h-4" />
-              <span>تأكيد حجز الإيجار</span>
+              <span>إضافة إلى السلة</span>
             </button>
           </div>
         )}
