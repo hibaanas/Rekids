@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import patternBg from '../../assets/images/auth-bg.jpg';
 import logoImg from '../../assets/images/logo.svg';
-import shamCashQrImg from '../../assets/images/sham-cash-qr.png';
+import shamCashQrImg from '../../assets/images/sham-cash-qr.jpg';
 
 const SHAM_CASH_ACCOUNT_ID = 'REKIDS-SY-2026-8841';
 const SHAM_CASH_ACCOUNT_NAME = 'منصة Rekids لملابس الأطفال';
