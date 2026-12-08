@@ -45,6 +45,18 @@ function Media() {
     return <CalendarCheck className="w-3.5 h-3.5 text-brand-pink" />;
   };
 
+  const resolvedBadgeText =
+    product.badgeText ||
+    product.badge ||
+    (product.type === 'buy'
+      ? 'للبيع'
+      : product.type === 'rent'
+      ? 'للإيجار - مناسبات'
+      : 'صندوق تبديل - ضمن الباقة');
+
+  const resolvedBadgeTone =
+    product.badgeTone || (product.type === 'buy' ? 'pink' : 'mint');
+
   return (
     <div className="relative rounded-[18px] overflow-hidden bg-brand-cream/60 aspect-[4/3] mb-4">
       <img
@@ -56,11 +68,11 @@ function Media() {
       {/* شارة النوع فوق الصورة */}
       <span
         className={`absolute top-3 right-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold shadow-2xs ${
-          badgeStyleMap[product.badgeTone] || badgeStyleMap.mint
+          badgeStyleMap[resolvedBadgeTone] || badgeStyleMap.mint
         }`}
       >
         {renderBadgeIcon()}
-        <span>{product.badgeText}</span>
+        <span>{resolvedBadgeText}</span>
       </span>
     </div>
   );
@@ -81,7 +93,7 @@ function Body() {
 
         <span className="inline-flex items-center gap-1 font-bold text-brand-mint-dark">
           <ShieldCheck className="w-3.5 h-3.5" />
-          <span>{product.sterilization}</span>
+          <span>{product.sterilization || 'تعقيم طبي موثق بالبخار'}</span>
         </span>
       </div>
 
@@ -110,17 +122,25 @@ function Footer({ onAction }) {
   const isBuy = product.type === 'buy';
   const isRent = product.type === 'rent';
 
+  const resolvedCtaLabel =
+    product.ctaLabel ||
+    (isBuy
+      ? 'أضف للسلة'
+      : isRent
+      ? 'احجز موعد الإيجار'
+      : 'اطلب التبديل');
+
   return (
     <div className="pt-4 mt-4 border-t border-neutral-100 space-y-3">
       {/* عرض السعر في حال البيع أو الإيجار */}
       {isBuy && (
         <div className="flex items-baseline gap-2">
           <span className="text-lg font-extrabold text-black">
-            {product.price} {product.currency}
+            {product.price} {product.currency || 'ل.س'}
           </span>
           {product.oldPrice && (
             <span className="text-xs text-neutral-400 line-through">
-              {product.oldPrice} {product.currency}
+              {product.oldPrice} {product.currency || 'ل.س'}
             </span>
           )}
         </div>
@@ -129,15 +149,15 @@ function Footer({ onAction }) {
       {isRent && (
         <div className="flex items-baseline gap-1">
           <span className="text-lg font-extrabold text-black">
-            {product.price} {product.currency}
+            {product.price} {product.currency || 'ل.س'}
           </span>
           <span className="text-xs text-neutral-500 font-semibold">
-            / {product.unit}
+            / {product.unit || 'يوم'}
           </span>
         </div>
       )}
 
-      {/* زر الإجراء حسب نوع المنتج (السلة حصرية لمنتجات الشراء buy) */}
+      {/* زر الإجراء حسب نوع المنتج */}
       {isBuy ? (
         <Button
           variant="pink"
@@ -148,7 +168,7 @@ function Footer({ onAction }) {
           <Button.Icon>
             <ShoppingBag className="w-4 h-4" />
           </Button.Icon>
-          <Button.Text>{product.ctaLabel}</Button.Text>
+          <Button.Text>{resolvedCtaLabel}</Button.Text>
         </Button>
       ) : (
         <Button
@@ -165,7 +185,7 @@ function Footer({ onAction }) {
               <RefreshCw className="w-4 h-4 text-brand-mint-dark" />
             )}
           </Button.Icon>
-          <Button.Text>{product.ctaLabel}</Button.Text>
+          <Button.Text>{resolvedCtaLabel}</Button.Text>
         </Button>
       )}
     </div>

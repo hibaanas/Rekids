@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   CheckCircle2,
   AlertCircle,
@@ -6,6 +6,10 @@ import {
   Lock,
   Save,
   X,
+  Package,
+  RefreshCw,
+  Ban,
+  Eye,
 } from 'lucide-react';
 import patternBg from '../../assets/images/auth-bg.jpg';
 import StoreNavbar from '../../components/store/StoreNavbar';
@@ -16,6 +20,12 @@ import {
   useUpdateProfile,
   useChangePassword,
 } from '../../hooks/useProfileAndChildren';
+import {
+  getMySubscriptions,
+  cancelSubscriptionRenewal,
+  getMyOrders,
+  getOrderById,
+} from '../../services/ordersAndSubscriptionsService';
 
 export default function ProfilePage({
   onBackToStore,
@@ -49,6 +59,13 @@ export default function ProfilePage({
     newPassword: '',
   });
 
+  // الاشتراكات والطلبات الحقيقية من الـ API
+  const [subscriptions, setSubscriptions] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [isLoadingActivity, setIsLoadingActivity] = useState(false);
+  const [cancelingSubId, setCancelingSubId] = useState(null);
+  const [selectedOrderDetails, setSelectedOrderDetails] = useState(null);
+
   const [toast, setToast] = useState(null);
   const passwordSectionRef = useRef(null);
 
@@ -58,6 +75,43 @@ export default function ProfilePage({
       setToast((prev) => (prev?.message === message ? null : prev));
     }, 3500);
   };
+
+ const loadSubscriptionsAndOrders = useCallback(async () => {
+    setIsLoadingActivity(true);
+    const localSaved = readLocalOrders();
+    try {
+      const [subsRes, ordersRes] = await Promise.allSettled([
+        getMySubscriptions(),
+        getMyOrders(),
+      ]);
+      if (subsRes.status === 'fulfilled') {
+        setSubscriptions(subsRes.value);
+      }
+      if (ordersRes.status === 'fulfilled') {
+        const apiList = Array.isArray(ordersRes.value)
+          ? ordersRes.value
+          : Array.isArray(ordersRes.value?.orders)
+          ? ordersRes.value.orders
+          : [];
+        const merged = [...apiList];
+        for (const loc of localSaved) {
+          const exists = merged.some(
+            (o) => String(o.id ?? o.orderId) === String(loc.id ?? loc.orderId)
+          );
+          if (!exists) merged.unshift(loc);
+        }
+        setOrders(merged);
+      } else {
+        setOrders(localSaved);
+      }
+    } finally {
+      setIsLoadingActivity(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSubscriptionsAndOrders();
+  }, [loadSubscriptionsAndOrders]);
 
   useEffect(() => {
     if (profile) {
@@ -104,6 +158,37 @@ export default function ProfilePage({
     }
   };
 
+  const handleCancelRenewal = async (sub) => {
+    const id = sub.id ?? sub.subscriptionId;
+    setCancelingSubId(id);
+    try {
+      const res = await cancelSubscriptionRenewal(id);
+      showToast(
+        res?.message ||
+          'تم إيقاف التجديد التلقائي، وسيستمر الاشتراك حتى نهاية مدته.',
+        'success'
+      );
+      await loadSubscriptionsAndOrders();
+    } catch (err) {
+      showToast(
+        err?.message || 'تعذّر إيقاف التجديد التلقائي.',
+        'error'
+      );
+    } finally {
+      setCancelingSubId(null);
+    }
+  };
+
+  const handleInspectOrder = async (order) => {
+    const id = order.id ?? order.orderId;
+    try {
+      const details = await getOrderById(id);
+      setSelectedOrderDetails(details || order);
+    } catch {
+      setSelectedOrderDetails(order);
+    }
+  };
+
   const scrollToPassword = () => {
     setIsChangingPassword(true);
     setTimeout(() => {
@@ -114,8 +199,21 @@ export default function ProfilePage({
     }, 60);
   };
 
+  const LOCAL_ORDERS_KEY = 'rekids_local_orders';
+
+function readLocalOrders() {
+  try {
+    const raw = localStorage.getItem(LOCAL_ORDERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
   const displayName = profile?.fullName || 'سارة محمد';
   const avatarInitial = displayName.trim().charAt(0) || 'س';
+  const primarySub = subscriptions[0];
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#fff4e6] text-brand-ink relative">
@@ -161,7 +259,6 @@ export default function ProfilePage({
               </div>
             ) : (
               <>
-                {/* الصف العلوي: الأفاتار + الاسم + شارة موثق + أزرار التعديل */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
                     <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#ffe4e8] text-[#c84b63] font-extrabold text-xl sm:text-2xl flex items-center justify-center shrink-0">
@@ -181,12 +278,13 @@ export default function ProfilePage({
                         dir="ltr"
                         className="text-xs sm:text-sm text-neutral-500 text-right mt-0.5"
                       >
-                        {isLoading ? '...' : profile?.email || 'sara@example.com'}
+                        {isLoading
+                          ? '...'
+                          : profile?.email || 'sara@example.com'}
                       </p>
                     </div>
                   </div>
 
-                  {/* أزرار تعديل المعلومات وتعديل كلمة المرور */}
                   <div className="grid grid-cols-2 sm:flex items-center gap-2.5">
                     <button
                       type="button"
@@ -210,7 +308,6 @@ export default function ProfilePage({
                   </div>
                 </div>
 
-                {/* نموذج تعديل البيانات أو عرض الحقول الأربعة */}
                 {isEditingProfile ? (
                   <form
                     onSubmit={handleSaveProfile}
@@ -338,31 +435,54 @@ export default function ProfilePage({
 
           {/* 2. صف بطاقتي حالة الاشتراك وملخص رصيد النقاط */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* حالة الاشتراك (بطاقة نعناعية كما في التصميم) */}
             <section className="rounded-[28px] p-5 sm:p-6 bg-[#c9f3e2] border border-[#8ce0bf] shadow-[0_6px_20px_rgba(0,0,0,0.03)] flex flex-col justify-between space-y-4 text-right">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm sm:text-base font-extrabold text-[#0f5132]">
                   حالة الاشتراك
                 </h2>
                 <span className="px-3 py-0.5 rounded-full text-xs font-extrabold bg-white/85 text-[#0f5132]">
-                  نشط
+                  {primarySub ? primarySub.status || 'نشط' : 'جاهز'}
                 </span>
               </div>
 
-              <div className="space-y-1">
-                <p className="text-lg sm:text-xl font-extrabold text-black">
-                  باقة العائلة (249 ل.س / شهر)
-                </p>
-                <p className="text-xs font-semibold text-[#198754]">
-                  تاريخ التجديد القادم: 15 يناير 2027
-                </p>
-                <p className="text-xs font-semibold text-[#198754]">
-                  الصندوق الحالي: صندوق سنتان (10 قطع)
-                </p>
-              </div>
+              {primarySub ? (
+                <div className="space-y-1.5">
+                  <p className="text-lg sm:text-xl font-extrabold text-black">
+                    {primarySub.planName ||
+                      primarySub.subscriptionPlan?.name ||
+                      `باقة #${primarySub.subscriptionPlanId}`}
+                  </p>
+                  <p className="text-xs font-semibold text-[#198754]">
+                    الطفل: #{primarySub.childId} • التجديد التلقائي:{' '}
+                    {primarySub.autoRenew === false ? 'متوقف' : 'مفعل'}
+                  </p>
+                  {primarySub.autoRenew !== false && (
+                    <button
+                      type="button"
+                      disabled={
+                        cancelingSubId ===
+                        (primarySub.id ?? primarySub.subscriptionId)
+                      }
+                      onClick={() => handleCancelRenewal(primarySub)}
+                      className="mt-2 inline-flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-extrabold bg-white/90 text-[#8a1c31] hover:bg-white transition-colors"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>إيقاف التجديد التلقائي</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="text-lg sm:text-xl font-extrabold text-black">
+                    لا يوجد اشتراك فعال حالياً
+                  </p>
+                  <p className="text-xs font-semibold text-[#198754]">
+                    يمكنك الاشتراك بباقة 30 يوماً من قسم الباقات في المتجر.
+                  </p>
+                </div>
+              )}
             </section>
 
-            {/* ملخص رصيد النقاط (بطاقة بيضاء كما في التصميم) */}
             <section className="rounded-[28px] p-5 sm:p-6 bg-white border border-black/[0.04] shadow-[0_8px_28px_rgba(0,0,0,0.04)] flex flex-col justify-between space-y-4 text-right">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm sm:text-base font-extrabold text-black">
@@ -398,7 +518,102 @@ export default function ProfilePage({
           {/* 3. قسم الأطفال مع زر إضافة طفل */}
           <ChildrenSection onNotify={showToast} />
 
-          {/* 4. قسم تغيير كلمة المرور (PATCH /users/me/password) */}
+          {/* 4. قسم طلباتي (GET /orders/my) */}
+          <section className="bg-white rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-4 text-right">
+            <div className="flex items-center justify-between border-b border-neutral-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-[#fff4e6] text-brand-pink flex items-center justify-center">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-black">
+                    طلباتي ({orders.length})
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    طلبات الشراء والبيع والإيجار والتبديل الخاصة بحسابك
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={loadSubscriptionsAndOrders}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#fff9f2] hover:bg-[#fff2e0] text-brand-ink"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    isLoadingActivity ? 'animate-spin' : ''
+                  }`}
+                />
+                <span>تحديث</span>
+              </button>
+            </div>
+
+            {orders.length === 0 ? (
+              <p className="text-xs sm:text-sm text-neutral-500 text-center py-4">
+                لا توجد طلبات مسجلة لحسابك حتى الآن.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {orders.map((ord) => {
+                  const oid = ord.id ?? ord.orderId;
+                  return (
+                    <div
+                      key={oid}
+                      className="rounded-2xl bg-[#fff9f2] border border-black/[0.04] p-4 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-extrabold text-black">
+                          طلب #{oid} —{' '}
+                          <span className="text-brand-pink">
+                            {ord.orderType || 'Order'}
+                          </span>
+                        </p>
+                        <p className="text-xs text-neutral-500">
+                          الحالة: {ord.status || 'Pending'}
+                          {ord.notes ? ` • ${ord.notes}` : ''}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleInspectOrder(ord)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-white border border-neutral-200 hover:border-brand-pink"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>التفاصيل</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {selectedOrderDetails && (
+              <div className="rounded-2xl bg-[#fff4e6] p-4 border border-brand-pink/20 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-black">
+                    تفاصيل الطلب #{selectedOrderDetails.id ?? selectedOrderDetails.orderId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrderDetails(null)}
+                    className="text-xs font-bold text-neutral-500 hover:text-black"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+                <pre
+                  dir="ltr"
+                  className="text-[11px] bg-white rounded-xl p-3 overflow-x-auto text-left text-neutral-700"
+                >
+                  {JSON.stringify(selectedOrderDetails, null, 2)}
+                </pre>
+              </div>
+            )}
+          </section>
+
+          {/* 5. قسم تغيير كلمة المرور */}
           <section
             ref={passwordSectionRef}
             className="bg-white rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-4"
@@ -487,7 +702,6 @@ export default function ProfilePage({
           </section>
         </main>
 
-        {/* إشعار العمليات */}
         {toast && (
           <div className="fixed bottom-5 left-5 z-50 bg-white border border-brand-mint/40 shadow-lg rounded-2xl px-4 py-3 flex items-center gap-2.5 max-w-sm">
             {toast.tone === 'error' ? (

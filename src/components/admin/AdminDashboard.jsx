@@ -19,6 +19,10 @@ import {
   LogOut,
   Trash2,
   ImagePlus,
+  Check,
+  Ban,
+  Eye,
+  PowerOff,
 } from 'lucide-react';
 import logoImg from '../../assets/images/logo.svg';
 import {
@@ -31,6 +35,17 @@ import {
   reviewAdminProduct,
   deleteAdminProduct,
 } from '../../services/adminAndProductsService';
+import {
+  getAdminAllOrders,
+  getAdminOrderById,
+  approveAdminOrder,
+  rejectAdminOrder,
+  updateAdminOrderStatus,
+  createAdminSubscriptionPlan,
+  getAdminAllSubscriptionPlans,
+  updateAdminSubscriptionPlan,
+  deactivateAdminSubscriptionPlan,
+} from '../../services/ordersAndSubscriptionsService';
 
 const MONTHLY_CHART_DATA = [
   { month: 'يوليو', profit: 52, subs: 38 },
@@ -43,10 +58,19 @@ const MONTHLY_CHART_DATA = [
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'نظرة عامة', icon: LayoutGrid },
-  { id: 'sales', label: 'طلبات البيع', icon: ShoppingBag, hasBadge: true },
+  { id: 'sales', label: 'طلبات المستخدمين', icon: ShoppingBag, hasBadge: true },
   { id: 'inventory', label: 'إدارة المنتجات', icon: ShieldCheck },
   { id: 'subscriptions', label: 'الباقات والاشتراكات', icon: CreditCard },
   { id: 'reports', label: 'التقارير', icon: FileBarChart2 },
+];
+
+const ORDER_STATUS_OPTIONS = [
+  'Pending',
+  'Approved',
+  'Rejected',
+  'Processing',
+  'Completed',
+  'Cancelled',
 ];
 
 export default function AdminDashboard({ onBackToStore, onGoHome }) {
@@ -59,12 +83,24 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
   const [activeNav, setActiveNav] = useState('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // بيانات الـ API الحقيقية
+  // بيانات المنتجات
   const [pendingProducts, setPendingProducts] = useState([]);
   const [allProducts, setAllProducts] = useState([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [apiError, setApiError] = useState('');
   const [reviewingId, setReviewingId] = useState(null);
+
+  // بيانات طلبات المستخدمين والباقات للأدمن
+  const [adminOrders, setAdminOrders] = useState([]);
+  const [adminPlans, setAdminPlans] = useState([]);
+  const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
+  const [rejectReasons, setRejectReasons] = useState({});
+  const [planForm, setPlanForm] = useState({
+    name: '',
+    description: '',
+    monthlyPrice: '',
+  });
+  const [isCreatingPlan, setIsCreatingPlan] = useState(false);
 
   // نموذج إضافة منتج جديد للأدمن (POST /admin/products)
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
@@ -105,12 +141,16 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
     setIsLoadingData(true);
     setApiError('');
     try {
-      const [pendingList, fullList] = await Promise.all([
+      const [pendingList, fullList, ordersRes, plansRes] = await Promise.all([
         getAdminPendingProducts(),
         getAdminAllProducts(),
+        getAdminAllOrders().catch(() => []),
+        getAdminAllSubscriptionPlans().catch(() => []),
       ]);
       setPendingProducts(pendingList);
       setAllProducts(fullList);
+      setAdminOrders(ordersRes);
+      setAdminPlans(plansRes);
     } catch (err) {
       setApiError(err?.message || 'تعذّر جلب البيانات من السيرفر.');
       if (err?.status === 401 || err?.status === 403) {
@@ -155,9 +195,11 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
     setTokenState(null);
     setPendingProducts([]);
     setAllProducts([]);
+    setAdminOrders([]);
+    setAdminPlans([]);
   };
 
-  // الموافقة أو الرفض (PATCH /admin/products/:id/review)
+  // الموافقة أو الرفض على منتجات المراجعة (PATCH /admin/products/:id/review)
   const handleDecision = async (product, status) => {
     const id = product.productId ?? product.id;
     setReviewingId(id);
@@ -229,25 +271,131 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
   };
 
   // إلغاء تفعيل منتج (DELETE /admin/products/:id)
-  const handleSoftDelete = async (product) => {
+ const handleSoftDelete = async (product) => {
     const id = product.productId ?? product.id;
+    if (!id) return;
+
     try {
       const res = await deleteAdminProduct(id);
-      notifyUser(res?.message || 'تم إلغاء تفعيل المنتج بنجاح.');
+      setAllProducts((prev) =>
+        prev.filter((p) => (p.productId ?? p.id) !== id)
+      );
+      notifyUser(res?.message || 'تم حذف / إلغاء تفعيل المنتج بنجاح.');
       await fetchAdminData();
     } catch (err) {
-      notifyUser(err?.message || 'تعذّر إلغاء تفعيل المنتج.', 'error');
+      notifyUser(
+        err?.message || 'تعذّر حذف المنتج من السيرفر.',
+        'error'
+      );
     }
   };
 
- // شاشة تسجيل دخول الأدمن إذا لم يكن مسجلاً
+  // إجراءات طلبات المستخدمين للأدمن
+  const handleInspectAdminOrder = async (order) => {
+    const id = order.id ?? order.orderId;
+    try {
+      const detail = await getAdminOrderById(id);
+      setSelectedOrderDetail(detail || order);
+    } catch {
+      setSelectedOrderDetail(order);
+    }
+  };
+
+  const handleApproveOrder = async (order) => {
+    const id = order.id ?? order.orderId;
+    try {
+      await approveAdminOrder(id);
+      notifyUser(`تمت الموافقة على الطلب #${id}.`);
+      await fetchAdminData();
+    } catch (err) {
+      notifyUser(err?.message || 'فشل قبول الطلب.', 'error');
+    }
+  };
+
+  const handleRejectOrder = async (order) => {
+    const id = order.id ?? order.orderId;
+    const reason =
+      (rejectReasons[id] || '').trim() || 'Product is not available';
+    try {
+      await rejectAdminOrder(id, reason);
+      notifyUser(`تم رفض الطلب #${id}.`);
+      await fetchAdminData();
+    } catch (err) {
+      notifyUser(err?.message || 'فشل رفض الطلب.', 'error');
+    }
+  };
+
+  const handleChangeOrderStatus = async (order, status) => {
+    const id = order.id ?? order.orderId;
+    try {
+      await updateAdminOrderStatus(id, status);
+      notifyUser(`تم تحديث حالة الطلب #${id} إلى ${status}.`);
+      await fetchAdminData();
+    } catch (err) {
+      notifyUser(err?.message || 'فشل تحديث حالة الطلب.', 'error');
+    }
+  };
+
+
+  // إجراءات خطط الاشتراك للأدمن
+  const handleCreatePlan = async (e) => {
+    e.preventDefault();
+    if (!planForm.name.trim() || !planForm.monthlyPrice) {
+      notifyUser('يرجى إدخال اسم الباقة والسعر الشهري.', 'error');
+      return;
+    }
+
+    setIsCreatingPlan(true);
+    try {
+      await createAdminSubscriptionPlan({
+        name: planForm.name.trim(),
+        description:
+          planForm.description.trim() || 'Monthly clothing subscription',
+        monthlyPrice: Number(planForm.monthlyPrice),
+      });
+      setPlanForm({ name: '', description: '', monthlyPrice: '' });
+      notifyUser('تمت إضافة خطة الاشتراك بنجاح.');
+      await fetchAdminData();
+    } catch (err) {
+      notifyUser(err?.message || 'فشل إضافة خطة الاشتراك.', 'error');
+    } finally {
+      setIsCreatingPlan(false);
+    }
+  };
+
+  const handleQuickPriceBump = async (plan) => {
+    const id = plan.id ?? plan.subscriptionPlanId;
+    const currentPrice = Number(plan.monthlyPrice ?? plan.price ?? 25);
+    try {
+      await updateAdminSubscriptionPlan(id, {
+        monthlyPrice: currentPrice + 5,
+        isActive: true,
+      });
+      notifyUser(`تم تحديث سعر الباقة #${id}.`);
+      await fetchAdminData();
+    } catch (err) {
+      notifyUser(err?.message || 'فشل تحديث الباقة.', 'error');
+    }
+  };
+
+  const handleDeactivatePlan = async (plan) => {
+    const id = plan.id ?? plan.subscriptionPlanId;
+    try {
+      await deactivateAdminSubscriptionPlan(id);
+      notifyUser(`تم إلغاء تفعيل الباقة #${id}.`);
+      await fetchAdminData();
+    } catch (err) {
+      notifyUser(err?.message || 'فشل إلغاء تفعيل الباقة.', 'error');
+    }
+  };
+
+  // شاشة تسجيل دخول الأدمن إذا لم يكن مسجلاً
   if (!adminToken) {
     return (
       <div
         dir="rtl"
         className="min-h-screen bg-[#fff4e6] text-brand-ink flex flex-col items-center justify-center p-4 gap-5"
       >
-        {/* اللوغو مكبّر فوق الكارد مباشرة */}
         <div className="flex flex-col items-center justify-center">
           <img
             src={logoImg}
@@ -497,7 +645,7 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
                 لوحة تحكم الإدارة والتحليلات
               </h1>
               <p className="text-xs sm:text-sm text-neutral-500">
-                متابعة الأداء المالي، إدارة المنتجات، ومراجعة طلبات البيع الواردة.
+                متابعة الأداء المالي، إدارة المنتجات والباقات، ومراجعة الطلبات.
               </p>
             </div>
 
@@ -579,7 +727,6 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
                 onSubmit={handleCreateProduct}
                 className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5 items-end"
               >
-                {/* حقل رفع صورة المنتج */}
                 <div className="sm:col-span-2 lg:col-span-2">
                   <label className="block text-xs font-extrabold text-black mb-1">
                     صورة المنتج
@@ -743,25 +890,22 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
 
             <div className="bg-white rounded-[24px] p-4 sm:p-5 shadow-[0_6px_22px_rgba(0,0,0,0.03)] border border-black/[0.04] text-right space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-neutral-500">
-                <span>المشتركون النشطون</span>
+                <span>إجمالي الطلبات</span>
                 <span className="hidden sm:flex w-7 h-7 rounded-xl bg-[#c9f3e2] text-[#0f5132] items-center justify-center">
                   <Users className="w-4 h-4" />
                 </span>
               </div>
               <p className="text-xl sm:text-2xl font-extrabold text-black">
-                1,420
+                {adminOrders.length}
               </p>
-              <p className="text-[11px] font-extrabold text-[#198754]">
-                +12%{' '}
-                <span className="hidden sm:inline font-semibold text-neutral-500">
-                  مشترك جديد
-                </span>
+              <p className="text-[11px] font-semibold text-neutral-500">
+                من /admin/orders
               </p>
             </div>
 
             <div className="bg-white rounded-[24px] p-4 sm:p-5 shadow-[0_6px_22px_rgba(0,0,0,0.03)] border border-black/[0.04] text-right space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-neutral-500">
-                <span>طلبات بانتظار المراجعة</span>
+                <span>منتجات بانتظار المراجعة</span>
                 <span className="hidden sm:flex w-7 h-7 rounded-xl bg-[#fff1df] text-[#7a4b1e] items-center justify-center">
                   <Repeat className="w-4 h-4" />
                 </span>
@@ -871,11 +1015,132 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
             </section>
           )}
 
-          {/* مراجعة طلبات البيع الواردة (GET /admin/products/pending + PATCH /review) */}
+          {/* إدارة طلبات المستخدمين للأدمن (GET /admin/orders + PATCH approve/reject/status) */}
+          <section className="bg-white rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-4 text-right">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg sm:text-xl font-extrabold text-black">
+                طلبات المستخدمين ({adminOrders.length})
+              </h2>
+              <span className="text-xs font-bold text-neutral-400">
+                /admin/orders
+              </span>
+            </div>
+
+            {adminOrders.length === 0 ? (
+              <div className="bg-[#fff9f2] rounded-2xl p-5 text-center text-xs sm:text-sm font-bold text-neutral-500">
+                لا توجد طلبات مستخدمين مسجلة حالياً.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {adminOrders.map((ord) => {
+                  const oid = ord.id ?? ord.orderId;
+                  return (
+                    <div
+                      key={oid}
+                      className="rounded-2xl bg-[#fff9f2] border border-black/[0.04] p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-sm font-extrabold text-black">
+                            طلب #{oid} — {ord.orderType || 'Order'}
+                          </span>
+                          <span className="mr-2 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white text-[#0f5132] border border-black/[0.05]">
+                            {ord.status || 'Pending'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleInspectAdminOrder(ord)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-white border border-neutral-200 hover:border-brand-pink"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>تفاصيل</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleApproveOrder(ord)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#66cdaa] hover:bg-[#52b895] text-white"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>قبول</span>
+                          </button>
+
+                          <select
+                            value={ord.status || 'Pending'}
+                            onChange={(e) =>
+                              handleChangeOrderStatus(ord, e.target.value)
+                            }
+                            className="rounded-xl bg-white border border-neutral-200 px-2.5 py-1.5 text-xs font-bold"
+                          >
+                            {ORDER_STATUS_OPTIONS.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={rejectReasons[oid] || ''}
+                          onChange={(e) =>
+                            setRejectReasons((prev) => ({
+                              ...prev,
+                              [oid]: e.target.value,
+                            }))
+                          }
+                          placeholder="سبب الرفض (اختياري)..."
+                          className="flex-1 min-w-[180px] rounded-xl bg-white border border-neutral-200 px-3 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRejectOrder(ord)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-red-50 hover:bg-red-100 text-[#b4233c]"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>رفض الطلب</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {selectedOrderDetail && (
+              <div className="rounded-2xl bg-[#fff4e6] p-4 border border-brand-pink/20 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-black">
+                    تفاصيل الطلب #{selectedOrderDetail.id ?? selectedOrderDetail.orderId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrderDetail(null)}
+                    className="text-xs font-bold text-neutral-500 hover:text-black"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+                <pre
+                  dir="ltr"
+                  className="text-[11px] bg-white rounded-xl p-3 overflow-x-auto text-left text-neutral-700"
+                >
+                  {JSON.stringify(selectedOrderDetail, null, 2)}
+                </pre>
+              </div>
+            )}
+          </section>
+
+          {/* مراجعة المنتجات الواردة من المستخدمين (GET /admin/products/pending + PATCH /review) */}
           <section className="bg-white rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-5">
             <div className="flex items-center justify-between gap-2 text-right">
               <h2 className="text-lg sm:text-xl font-extrabold text-black">
-                مراجعة طلبات البيع الواردة
+                مراجعة طلبات البيع والمنتجات الواردة
               </h2>
               <span className="text-xs font-bold text-neutral-400">
                 {pendingProducts.length} طلبات بانتظار القرار
@@ -892,7 +1157,6 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
               </div>
             ) : (
               <>
-                {/* جدول الديسكتوب */}
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-right border-collapse">
                     <thead>
@@ -949,7 +1213,6 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
                   </table>
                 </div>
 
-                {/* بطاقات الموبايل */}
                 <div className="md:hidden space-y-3">
                   {pendingProducts.map((item) => {
                     const id = item.productId ?? item.id;
@@ -998,6 +1261,105 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
               </>
             )}
           </section>
+
+          {/* إدارة خطط الاشتراك للأدمن (/admin/subscription-plans) */}
+          {activeNav === 'subscriptions' && (
+            <section className="bg-white rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-5 text-right">
+              <h2 className="text-lg font-extrabold text-black">
+                إدارة خطط الاشتراك (/admin/subscription-plans)
+              </h2>
+
+              <form
+                onSubmit={handleCreatePlan}
+                className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+              >
+                <input
+                  type="text"
+                  required
+                  value={planForm.name}
+                  onChange={(e) =>
+                    setPlanForm((prev) => ({ ...prev, name: e.target.value }))
+                  }
+                  placeholder="اسم الخطة (Monthly Plan)"
+                  className="rounded-xl bg-[#fff9f2] border border-neutral-200 px-3.5 py-2.5 text-sm"
+                />
+                <input
+                  type="text"
+                  value={planForm.description}
+                  onChange={(e) =>
+                    setPlanForm((prev) => ({
+                      ...prev,
+                      description: e.target.value,
+                    }))
+                  }
+                  placeholder="وصف الخطة"
+                  className="rounded-xl bg-[#fff9f2] border border-neutral-200 px-3.5 py-2.5 text-sm"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={planForm.monthlyPrice}
+                  onChange={(e) =>
+                    setPlanForm((prev) => ({
+                      ...prev,
+                      monthlyPrice: e.target.value,
+                    }))
+                  }
+                  placeholder="السعر الشهري"
+                  className="rounded-xl bg-[#fff9f2] border border-neutral-200 px-3.5 py-2.5 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={isCreatingPlan}
+                  className="py-2.5 px-4 rounded-xl bg-brand-pink hover:bg-brand-pink-dark text-white font-extrabold text-sm"
+                >
+                  {isCreatingPlan ? 'جاري الإضافة...' : 'إضافة خطة'}
+                </button>
+              </form>
+
+              <div className="space-y-2.5 pt-2">
+                {adminPlans.map((plan) => {
+                  const pid = plan.id ?? plan.subscriptionPlanId;
+                  return (
+                    <div
+                      key={pid}
+                      className="rounded-2xl bg-[#fff9f2] border border-black/[0.04] p-4 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="text-sm font-extrabold text-black">
+                          #{pid} — {plan.name} (
+                          {Number(plan.monthlyPrice ?? plan.price ?? 0)} ل.س)
+                        </p>
+                        <p className="text-xs text-neutral-500">
+                          {plan.description || '—'} • الحالة:{' '}
+                          {plan.isActive === false ? 'غير مفعلة' : 'مفعلة'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleQuickPriceBump(plan)}
+                          className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-white border border-neutral-200 hover:border-brand-pink"
+                        >
+                          تعديل (+5)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeactivatePlan(plan)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-red-50 text-[#b4233c] hover:bg-red-100"
+                        >
+                          <PowerOff className="w-3.5 h-3.5" />
+                          <span>إلغاء التفعيل</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* جدول جميع المنتجات بالنظام (GET /admin/products + DELETE /admin/products/:id) */}
           {activeNav === 'inventory' && (

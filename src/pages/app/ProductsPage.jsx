@@ -16,9 +16,53 @@ import {
   GENDER_FILTERS,
   HYGIENE_FILTERS,
 } from '../../data/productsData';
+import {
+  createExchangeOrder,
+  getUserToken,
+} from '../../services/ordersAndSubscriptionsService';
 
 const CART_STORAGE_KEY = 'rekids_purchase_cart';
 const SWAPS_STORAGE_KEY = 'rekids_user_swaps';
+const ADMIN_IMAGES_STORAGE_KEY = 'rekids_admin_product_images';
+
+function mapApiProductToStoreCard(apiProd, index) {
+  let savedImages = {};
+  try {
+    savedImages = JSON.parse(
+      localStorage.getItem(ADMIN_IMAGES_STORAGE_KEY) || '{}'
+    );
+  } catch {
+    savedImages = {};
+  }
+
+  const fallbackSample = PRODUCTS[index % PRODUCTS.length] || PRODUCTS[0];
+  const rawId = apiProd.productId ?? apiProd.id ?? `api-${index}-${Date.now()}`;
+  const title = apiProd.name || apiProd.title || 'قطعة أطفال معقمة';
+  const customImage =
+    apiProd.imageUrl ||
+    apiProd.image ||
+    savedImages[title] ||
+    fallbackSample?.image;
+
+  return {
+    id: rawId,
+    title,
+    description: apiProd.description || 'قطعة قطنية مريحة ومعقمة بعناية',
+    type: 'buy',
+    badge: 'للبيع',
+    badgeText: 'للبيع',
+    badgeTone: 'pink',
+    ctaLabel: 'أضف للسلة',
+    price: Number(apiProd.price) || 0,
+    currency: 'ل.س',
+    size: apiProd.size || '4Y',
+    ageGroup: apiProd.size || '3-4 سنوات',
+    gender: apiProd.gender || 'للجنسين',
+    condition: 'كالجديد تماماً',
+    sterilization: 'تعقيم طبي موثق بالبخار',
+    image: customImage,
+  };
+}
 
 export default function ProductsPage({
   onGoHome,
@@ -37,6 +81,7 @@ export default function ProductsPage({
   const [selectedGender, setSelectedGender] = useState('');
   const [selectedHygiene, setSelectedHygiene] = useState('');
 
+  const [remoteProducts, setRemoteProducts] = useState([]);
   const [activeModalProduct, setActiveModalProduct] = useState(null);
 
   const [localCartItems, setLocalCartItems] = useState(() => {
@@ -68,6 +113,43 @@ export default function ProductsPage({
   const userPoints = 120;
 
   useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = getUserToken();
+        const res = await fetch('/api/products', {
+          headers: {
+            'ngrok-skip-browser-warning': 'true',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.data)
+          ? data.data
+          : Array.isArray(data?.items)
+          ? data.items
+          : [];
+
+        if (active && list.length > 0) {
+          const approvedOnly = list.filter(
+            (p) => !p.status || p.status === 'Approved'
+          );
+          setRemoteProducts(approvedOnly.map(mapApiProductToStoreCard));
+        }
+      } catch {
+        // الإبقاء على المنتجات الافتراضية في حال تعذر الاتصال
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartItems));
   }, [cartItems]);
 
@@ -90,8 +172,23 @@ export default function ProductsPage({
     setSelectedHygiene('');
   };
 
+  const allCombinedProducts = useMemo(() => {
+    const merged = [...remoteProducts];
+    for (const staticItem of PRODUCTS) {
+      const exists = merged.some(
+        (m) =>
+          String(m.id) === String(staticItem.id) ||
+          m.title.trim() === staticItem.title.trim()
+      );
+      if (!exists) {
+        merged.push(staticItem);
+      }
+    }
+    return merged;
+  }, [remoteProducts]);
+
   const filteredProducts = useMemo(() => {
-    return PRODUCTS.filter((product) => {
+    return allCombinedProducts.filter((product) => {
       if (activeTab !== 'all' && product.type !== activeTab) return false;
 
       if (selectedCategoryFilter) {
@@ -139,6 +236,7 @@ export default function ProductsPage({
       return true;
     });
   }, [
+    allCombinedProducts,
     activeTab,
     selectedCategoryFilter,
     selectedAgeSize,
@@ -150,7 +248,7 @@ export default function ProductsPage({
     setActiveModalProduct(product);
   };
 
-  const handleConfirmSwap = (product, selectedSize) => {
+  const handleConfirmSwap = async (product, selectedSize) => {
     const newSwap = {
       swapOrderId: `${product.id}-${Date.now()}`,
       productId: product.id,
@@ -159,6 +257,20 @@ export default function ProductsPage({
       selectedSize,
     };
     setSwapsList((prev) => [newSwap, ...prev]);
+
+    try {
+      await createExchangeOrder({
+        childId: 1,
+        productId: Number(product.id) || 1,
+        oldProductId: Number(product.id) || 1,
+        quantity: 1,
+        reason: `Swap request (${selectedSize || product.size || 'Standard'})`,
+        notes: 'Exchange order from Rekids store',
+      });
+    } catch {
+      // يبقى التبديل مضافاً محلياً
+    }
+
     showToast(`تم تأكيد طلب تبديل «${product.title}» وإضافته إلى تبديلاتي.`);
   };
 
@@ -196,6 +308,10 @@ export default function ProductsPage({
           id: rentalCartId,
           price: rentalDetails.totalCost,
           rentalDateRange: rentalDetails.formattedRange,
+          rentalDates: {
+            startDate: rentalDetails.startDate,
+            endDate: rentalDetails.endDate,
+          },
           quantity: 1,
         },
       ];
@@ -210,7 +326,6 @@ export default function ProductsPage({
     0
   );
 
-  // الانتقال للدفع بعد اختيار الباقة
   const handleSelectPlan = (plan) => {
     const payload = {
       type: 'plan',
@@ -221,7 +336,6 @@ export default function ProductsPage({
     onProceedToCheckout?.(payload);
   };
 
-  // الانتقال للدفع بعد الضغط على إتمام طلب الشراء في السلة
   const handleCheckout = (summary = {}) => {
     const subtotal = cartItems.reduce(
       (sum, item) => sum + (Number(item.price) || 0) * item.quantity,
@@ -517,7 +631,10 @@ export default function ProductsPage({
             </div>
           </div>
 
-          <SubscriptionPlansSection onSelectPlan={handleSelectPlan} />
+          <SubscriptionPlansSection
+            onSelectPlan={handleSelectPlan}
+            onNotify={showToast}
+          />
         </main>
 
         <ProductActionModal
@@ -537,6 +654,7 @@ export default function ProductsPage({
           onUpdateQty={handleUpdateQty}
           onRemoveItem={handleRemoveItem}
           onCheckout={handleCheckout}
+          onNotify={showToast}
         />
 
         <MySwapsDrawer
