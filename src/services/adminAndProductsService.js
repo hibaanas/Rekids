@@ -2,7 +2,14 @@ const BASE_URL = '/api';
 const ADMIN_TOKEN_KEY = 'rekids_admin_token';
 
 function getParentToken() {
-  const keys = ['token', 'accessToken', 'authToken', 'rekids_token'];
+  const keys = [
+    'token',
+    'accessToken',
+    'authToken',
+    'rekids_token',
+    'rekids_user_token',
+    'userToken',
+  ];
   for (const key of keys) {
     const val = localStorage.getItem(key) || sessionStorage.getItem(key);
     if (val) return val.replace(/^Bearer\s+/i, '');
@@ -24,8 +31,9 @@ export function setAdminToken(token) {
 }
 
 async function apiRequest(path, { method = 'GET', body, tokenType = 'none' } = {}) {
-  const headers = {
+ const headers = {
     Accept: 'application/json',
+    'ngrok-skip-browser-warning': 'true',
   };
 
   if (body !== undefined) {

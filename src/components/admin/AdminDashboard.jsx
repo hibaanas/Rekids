@@ -46,6 +46,8 @@ import {
   updateAdminSubscriptionPlan,
   deactivateAdminSubscriptionPlan,
 } from '../../services/ordersAndSubscriptionsService';
+import { addUserPoints } from '../../utils/pointsManager';
+
 
 const MONTHLY_CHART_DATA = [
   { month: 'يوليو', profit: 52, subs: 38 },
@@ -55,6 +57,34 @@ const MONTHLY_CHART_DATA = [
   { month: 'نوفمبر', profit: 84, subs: 58 },
   { month: 'ديسمبر', profit: 96, subs: 66 },
 ];
+
+const handleReviewProduct = async (product, status) => {
+    const id = product.productId ?? product.id;
+    if (!id) return;
+
+    try {
+      const res = await reviewAdminProduct(id, status);
+
+      if (status === 'Approved') {
+        const awardedPoints =
+          Number(res?.pointsAwarded) ||
+          Number(product?.pointsReward) ||
+          Math.max(25, Math.round((Number(product?.price) || 100) * 0.5));
+
+        const newBalance = addUserPoints(awardedPoints);
+        notifyUser(
+          res?.message ||
+            `تمت الموافقة على القطعة وإضافة ${awardedPoints} نقطة إلى رصيد المستخدم (الرصيد الحالي: ${newBalance} نقطة).`
+        );
+      } else {
+        notifyUser(res?.message || 'تم رفض الطلب وتحديث حالته.');
+      }
+
+      await fetchAdminData();
+    } catch (err) {
+      notifyUser(err?.message || 'تعذّر تحديث حالة المنتج.', 'error');
+    }
+  };
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'نظرة عامة', icon: LayoutGrid },
@@ -199,17 +229,30 @@ export default function AdminDashboard({ onBackToStore, onGoHome }) {
     setAdminPlans([]);
   };
 
-  // الموافقة أو الرفض على منتجات المراجعة (PATCH /admin/products/:id/review)
+ // الموافقة أو الرفض على منتجات المراجعة (PATCH /admin/products/:id/review)
   const handleDecision = async (product, status) => {
     const id = product.productId ?? product.id;
+    if (!id) return;
     setReviewingId(id);
     try {
-      await reviewAdminProduct(id, status);
-      notifyUser(
-        status === 'Approved'
-          ? `تمت الموافقة على «${product.name}» وإضافته للمتجر.`
-          : `تم رفض «${product.name}».`
-      );
+      const res = await reviewAdminProduct(id, status);
+
+      if (status === 'Approved') {
+        const awardedPoints =
+          Number(res?.pointsAwarded) ||
+          Number(product?.pointsReward) ||
+          Math.max(25, Math.round((Number(product?.price) || 100) * 0.5)) ||
+          50;
+
+        const nextBalance = addUserPoints(awardedPoints);
+        notifyUser(
+          res?.message ||
+            `تمت الموافقة على «${product.name}» وإضافته للمتجر (+${awardedPoints} نقطة، الرصيد الحالي: ${nextBalance}).`
+        );
+      } else {
+        notifyUser(res?.message || `تم رفض «${product.name}».`);
+      }
+
       await fetchAdminData();
     } catch (err) {
       notifyUser(err?.message || 'فشل تحديث حالة المنتج.', 'error');

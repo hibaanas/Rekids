@@ -13,6 +13,7 @@ import jacketPinkImg from '../../assets/images/products/jacket-pink.jpg';
 import suitBeigeImg from '../../assets/images/products/suit-beige.jpg';
 import StoreNavbar from '../../components/store/StoreNavbar';
 import { createParentProduct } from '../../services/adminAndProductsService';
+import { useUserPoints } from '../../hooks/useProfileAndChildren';
 
 const INITIAL_SUBMISSIONS = [
   {
@@ -57,8 +58,10 @@ export default function SellForCreditsPage({
   const [sizeAge, setSizeAge] = useState('');
   const [condition, setCondition] = useState('');
   const [uploadedPreviews, setUploadedPreviews] = useState([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
+  const livePoints = useUserPoints();
   const fileInputRef = useRef(null);
   const estimatedPoints = 50;
 
@@ -77,10 +80,10 @@ export default function SellForCreditsPage({
     setUploadedPreviews((prev) => [...prev, ...urls].slice(0, 4));
   };
 
-const [isSubmitting, setIsSubmitting] = useState(false);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!title.trim() || isSubmitting) return;
+
     if (!title.trim()) {
       showToast('يرجى إدخال اسم القطعة أولاً.');
       return;
@@ -91,8 +94,9 @@ const [isSubmitting, setIsSubmitting] = useState(false);
       const created = await createParentProduct({
         name: title.trim(),
         description:
-          `${description.trim()}${condition.trim() ? ` - الحالة: ${condition.trim()}` : ''}` ||
-          'قطعة بحالة ممتازة',
+          `${description.trim()}${
+            condition.trim() ? ` - الحالة: ${condition.trim()}` : ''
+          }` || 'قطعة بحالة ممتازة',
         size: sizeAge.trim() || '4Y',
         price: Number(estimatedPoints),
         categoryId: 1,
@@ -150,7 +154,7 @@ const [isSubmitting, setIsSubmitting] = useState(false);
         />
 
         <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-24 pb-16 space-y-8">
-          {/* ترويسة الصفحة (تظهر كاملة في الديسكتوب ومبسطة في الموبايل) */}
+          {/* ترويسة الصفحة */}
           <div className="text-center max-w-2xl mx-auto space-y-2">
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-black leading-[1.35]">
               أرسلي ملابس طفلك التي لم تعد تناسبه واكسبي رصيداً
@@ -161,7 +165,7 @@ const [isSubmitting, setIsSubmitting] = useState(false);
             </p>
           </div>
 
-          {/* الشبكة: عمودين على الديسكتوب (يمين: تفاصيل القطعة / يسار: حالة طلباتك) وعمود واحد متجاوب على الموبايل */}
+          {/* الشبكة */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* بطاقة تفاصيل القطعة / إضافة قطعة جديدة */}
             <section className="lg:col-span-7 bg-white rounded-[28px] p-5 sm:p-7 shadow-[0_8px_28px_rgba(0,0,0,0.04)] border border-black/[0.04] space-y-5">
@@ -308,10 +312,13 @@ const [isSubmitting, setIsSubmitting] = useState(false);
                 {/* زر إرسال الطلب */}
                 <button
                   type="submit"
-                  className="w-full py-3.5 px-5 rounded-full bg-brand-pink hover:bg-brand-pink-dark text-white font-extrabold text-sm sm:text-base shadow-md shadow-brand-pink/25 flex items-center justify-center gap-2 transition-all"
+                  disabled={isSubmitting}
+                  className="w-full py-3.5 px-5 rounded-full bg-brand-pink hover:bg-brand-pink-dark disabled:opacity-60 text-white font-extrabold text-sm sm:text-base shadow-md shadow-brand-pink/25 flex items-center justify-center gap-2 transition-all"
                 >
                   <Send className="w-4 h-4" />
-                  <span>إرسال الطلب للمراجعة</span>
+                  <span>
+                    {isSubmitting ? 'جاري الإرسال...' : 'إرسال الطلب للمراجعة'}
+                  </span>
                 </button>
               </form>
             </section>

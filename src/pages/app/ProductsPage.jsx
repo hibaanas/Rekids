@@ -7,6 +7,8 @@ import ProductActionModal from '../../components/store/ProductActionModal';
 import SubscriptionPlansSection from '../../components/store/SubscriptionPlansSection';
 import CartDrawer from '../../components/store/CartDrawer';
 import MySwapsDrawer from '../../components/store/MySwapsDrawer';
+import AiChatWidget from '../../components/store/AiChatWidget';
+
 import Button from '../../components/common/Button';
 import {
   PRODUCTS,
@@ -20,6 +22,10 @@ import {
   createExchangeOrder,
   getUserToken,
 } from '../../services/ordersAndSubscriptionsService';
+import {
+  getUserPoints,
+  subscribeToPointsChange,
+} from '../../utils/pointsManager';
 
 const CART_STORAGE_KEY = 'rekids_purchase_cart';
 const SWAPS_STORAGE_KEY = 'rekids_user_swaps';
@@ -110,7 +116,16 @@ export default function ProductsPage({
   const [isSwapsOpen, setIsSwapsOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
-  const userPoints = 120;
+  const [userPoints, setUserPoints] = useState(() => getUserPoints());
+
+  useEffect(() => {
+    return subscribeToPointsChange((updatedPoints) => {
+      setUserPoints(updatedPoints);
+    });
+  }, []);
+
+  const computedPointsDiscount =
+    userPoints > 0 ? Math.min(30, Math.floor(userPoints / 4)) : 0;
 
   useEffect(() => {
     let active = true;
@@ -650,7 +665,7 @@ export default function ProductsPage({
           onClose={() => setIsCartOpen(false)}
           items={cartItems}
           userPoints={userPoints}
-          pointsDiscountValue={30}
+          pointsDiscountValue={computedPointsDiscount}
           onUpdateQty={handleUpdateQty}
           onRemoveItem={handleRemoveItem}
           onCheckout={handleCheckout}
@@ -680,6 +695,8 @@ export default function ProductsPage({
             </button>
           </div>
         )}
+
+        <AiChatWidget />
       </div>
     </div>
   );

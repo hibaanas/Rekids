@@ -26,7 +26,7 @@ import {
   getMyOrders,
   getOrderById,
 } from '../../services/ordersAndSubscriptionsService';
-
+import { useUserPoints } from '../../hooks/useProfileAndChildren';
 export default function ProfilePage({
   onBackToStore,
   onGoHome,
@@ -42,6 +42,7 @@ export default function ProfilePage({
     refetch,
   } = useCurrentUser();
 
+  const livePoints = useUserPoints();
   const updateProfileMutation = useUpdateProfile();
   const changePasswordMutation = useChangePassword();
 

@@ -2,7 +2,7 @@ import React from 'react';
 import { ShoppingBag, Coins, User } from 'lucide-react';
 import logoImg from '../../assets/images/logo.svg';
 import { useAuth } from '../../context/AuthContext';
-
+import { useUserPoints } from '../../hooks/useProfileAndChildren';
 export default function StoreNavbar({
   activeNav = 'store', // 'home' | 'store' | 'swaps' | 'sell'
   points = 120,
@@ -16,7 +16,7 @@ export default function StoreNavbar({
   onOpenProfileNotice,
 }) {
   const { user } = useAuth();
-
+const livePoints = useUserPoints();
   const displayName =
     user?.fullName || user?.name || user?.email?.split('@')[0] || 'سارة م.';
   const initialLetter = displayName.trim().charAt(0) || 'س';

@@ -7,6 +7,7 @@ import SellForCreditsPage from './pages/app/SellForCreditsPage';
 import ShamCashCheckoutPage from './pages/app/ShamCashCheckoutPage';
 import AdminDashboard from './components/admin/AdminDashboard';
 import { useAuth } from './context/AuthContext';
+import { useUserPoints } from './hooks/useProfileAndChildren';
 
 const PENDING_ACTION_KEY = 'rekids_pending_action';
 const CART_STORAGE_KEY = 'rekids_purchase_cart';
@@ -20,6 +21,8 @@ const isAdminLocation = () => {
 
 export default function App() {
   const { isAuthenticated } = useAuth();
+  const livePoints = useUserPoints();
+
   const [currentView, setCurrentView] = useState(() => {
     if (isAdminLocation()) return 'admin';
     return isAuthenticated ? 'products' : 'home';
@@ -172,7 +175,7 @@ export default function App() {
   if (currentView === 'sell') {
     return (
       <SellForCreditsPage
-        points={120}
+        points={livePoints}
         cartCount={totalCartCount}
         swapsCount={swapsList.length}
         onOpenCart={() => setCurrentView('products')}

@@ -10,10 +10,12 @@ import {
   ArrowLeft,
   Coins,
 } from 'lucide-react';
+
 import {
   createOrder,
   getUserToken,
 } from '../../services/ordersAndSubscriptionsService';
+import { deductUserPoints } from '../../utils/pointsManager';
 
 const LOCAL_ORDERS_KEY = 'rekids_local_orders';
 
@@ -97,10 +99,19 @@ export default function CartDrawer({
       ? Math.min(pointsDiscountValue, subtotal)
       : 0;
 
+  const pointsToDeduct =
+    appliedDiscount > 0 ? Math.min(userPoints, Math.max(10, appliedDiscount * 4)) : 0;
+
   const finalTotal = Math.max(0, subtotal - appliedDiscount);
 
+  const applyPointsDeductionIfNeeded = () => {
+    if (pointsToDeduct > 0) {
+      deductUserPoints(pointsToDeduct);
+    }
+  };
+
   const handleConfirmCheckout = async () => {
-    if (items.length === 0) return;
+    if (items.length === 0 || isSubmittingOrder) return;
 
     const resolvedChildId = Number(selectedChildId) || 1;
     const hasRental = items.some(
@@ -155,6 +166,8 @@ export default function CartDrawer({
         createdAt: new Date().toISOString(),
       });
 
+      applyPointsDeductionIfNeeded();
+
       onNotify?.(
         createdOrder?.message || 'تم تسجيل الطلب بنجاح، جاري الانتقال للدفع...',
         'success'
@@ -164,7 +177,7 @@ export default function CartDrawer({
         subtotal,
         discount: appliedDiscount,
         total: finalTotal,
-        usedPoints: usePointsDiscount && canApplyPoints ? userPoints : 0,
+        usedPoints: pointsToDeduct,
         orderId: resolvedOrderId,
         orderType,
       });
@@ -180,6 +193,8 @@ export default function CartDrawer({
         createdAt: new Date().toISOString(),
       });
 
+      applyPointsDeductionIfNeeded();
+
       onNotify?.(
         err?.message || 'تم حفظ الطلب محلياً وجاري الانتقال للدفع...',
         'error'
@@ -189,7 +204,7 @@ export default function CartDrawer({
         subtotal,
         discount: appliedDiscount,
         total: finalTotal,
-        usedPoints: usePointsDiscount && canApplyPoints ? userPoints : 0,
+        usedPoints: pointsToDeduct,
         orderId: fallbackOrderId,
         orderType,
       });
